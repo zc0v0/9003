@@ -8,7 +8,7 @@ import random
 from typing import Dict, List, Optional, Tuple
 
 from .constants import (
-    Element, NODE_COST, TARGET_DEFEATS, BOARD_RADIUS
+    Element, NODE_COST, TARGET_DEFEATS, BOARD_RADIUS, BASE_MAX_HITS
 )
 from .models import HexCoord, Node, Enemy
 from .hex_board import HexBoard
@@ -26,6 +26,8 @@ class Game:
         self.victory = False
         self.enemies_defeated = 0
         self.target_defeats = TARGET_DEFEATS
+        self.base_hits = 0
+        self.base_max_hits = BASE_MAX_HITS
         
     def get_board_display(self) -> str:
         return self.board.get_board_display()
@@ -35,6 +37,7 @@ class Game:
         lines.append(f"\n{'='*60}")
         lines.append(f"  回合: {self.turn} | 能量: {self.player_energy}/{self.max_energy}")
         lines.append(f"  击败敌人: {self.enemies_defeated}/{self.target_defeats}")
+        lines.append(f"  基地受损: {self.base_hits}/{self.base_max_hits} {' [危险!]' if self.base_hits >= 7 else ''}")
         lines.append(f"{'='*60}")
         
         if self.board.enemies:
@@ -68,6 +71,9 @@ class Game:
             return False, f"能量不足！需要{cost}点能量，当前只有{self.player_energy}点。"
         
         pos = HexCoord(q, r)
+        
+        if pos == HexCoord(0, 0):
+            return False, "不能在中心主基地位置放置节点！"
         
         if not self.board.is_valid_position(pos):
             return False, f"位置({q},{r})不在棋盘范围内！"
@@ -128,16 +134,27 @@ class Game:
             elif action == "attack":
                 if enemy.position.distance_to(center) <= 1:
                     damage = enemy.attack
-                    self.player_energy -= damage
-                    events.append(
-                        f"[ATTACK] {enemy.name}发动攻击！玩家受到{damage}点伤害！"
-                    )
-                    
-                    if self.player_energy <= 0:
-                        self.player_energy = 0
-                        self.game_over = True
-                        self.victory = False
-                        events.append("[GAMEOVER] 玩家能量耗尽，游戏结束！")
+                    if enemy.position.distance_to(center) == 0:
+                        self.base_hits += 1
+                        events.append(
+                            f"[BASE_HIT] {enemy.name}攻入中心，攻击主基地！基地受损 {self.base_hits}/{self.base_max_hits}"
+                        )
+                        
+                        if self.base_hits >= self.base_max_hits:
+                            self.game_over = True
+                            self.victory = False
+                            events.append("[GAMEOVER] 主基地被摧毁，游戏结束！")
+                    else:
+                        self.player_energy -= damage
+                        events.append(
+                            f"[ATTACK] {enemy.name}发动攻击！玩家受到{damage}点伤害！"
+                        )
+                        
+                        if self.player_energy <= 0:
+                            self.player_energy = 0
+                            self.game_over = True
+                            self.victory = False
+                            events.append("[GAMEOVER] 玩家能量耗尽，游戏结束！")
             
             elif action == "attack_ally":
                 for other in alive_enemies:
@@ -170,21 +187,6 @@ class Game:
                         self.enemies_defeated += 1
                 else:
                     events.append(f"[IDLE] {enemy.name}原地休息...")
-        
-        for enemy in alive_enemies:
-            if not enemy.is_alive:
-                continue
-            
-            if enemy.position.distance_to(center) == 0:
-                damage = enemy.attack * 2
-                self.player_energy -= damage
-                events.append(
-                    f"[BREAK] {enemy.name}突破防线，发动猛攻！受到{damage}点伤害！"
-                )
-                if self.player_energy <= 0:
-                    self.player_energy = 0
-                    self.game_over = True
-                    self.victory = False
         
         return events
     
